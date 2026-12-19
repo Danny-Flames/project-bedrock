@@ -1,0 +1,26 @@
+# Line endings.
+#
+# Git on Windows is often installed with core.autocrlf=true, which rewrites LF
+# to CRLF on checkout. For a .sh file that is fatal twice over: Git Bash reports
+#
+#     bash: ./scripts/foo.sh: /usr/bin/env: bad interpreter: No such file or directory
+#
+# because the shebang line now ends in a stray carriage return, and the same
+# file fails the same way on the Ubuntu runner in GitHub Actions. Terraform and
+# YAML tolerate CRLF but there is no reason to carry it.
+#
+# These rules store and check out everything with LF regardless of the machine.
+* text=auto eol=lf
+
+*.sh      text eol=lf
+*.tf      text eol=lf
+*.tfvars  text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+Dockerfile text eol=lf
+
+*.png binary
+*.jpg binary
+*.zip binary

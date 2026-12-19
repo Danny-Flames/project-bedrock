@@ -1,0 +1,185 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'helm/**'
+      - 'k8s/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-east-1
+  CLUSTER_NAME: project-bedrock-cluster
+  ECR_NAMESPACE: project-bedrock
+  SECRET_ID: project-bedrock/cart-redis
+  NAMESPACE: online-boutique
+  RELEASE: onlineboutique
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # All 11 images in parallel. The chart uses ONE tag for every service, so a
+  # partial build would leave some services on an image that does not exist -
+  # which is why every run rebuilds and repushes all 11 under the same SHA.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { service: adservice,             context: src/adservice }
+          # cartservice is the odd one out: its Dockerfile lives one level
+          # deeper, in src/cartservice/src.
+          - { service: cartservice,           context: src/cartservice/src }
+          - { service: checkoutservice,       context: src/checkoutservice }
+          - { service: currencyservice,       context: src/currencyservice }
+          - { service: emailservice,          context: src/emailservice }
+          - { service: frontend,              context: src/frontend }
+          - { service: loadgenerator,         context: src/loadgenerator }
+          - { service: paymentservice,        context: src/paymentservice }
+          - { service: productcatalogservice, context: src/productcatalogservice }
+          - { service: recommendationservice, context: src/recommendationservice }
+          - { service: shippingservice,       context: src/shippingservice }
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      # linux/amd64 explicitly, not whatever the runner happens to be. The
+      # upstream Dockerfiles default their platform build arguments to amd64,
+      # so a plain build on an arm64 host produces an image LABELLED arm64 that
+      # contains amd64 binaries - it pushes fine and then fails to start on the
+      # nodes. IMG-04 checks the architecture of what is actually running.
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_NAMESPACE }}/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # ---------------------------------------------------------------------------
+  # Deploy, then prove the shop answers through the ALB.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+
+      - name: Get kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name "$CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Resolve the registry prefix
+        id: prefix
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          echo "value=${ACCOUNT}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_NAMESPACE}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the chart
+        run: |
+          # Read the connection string at deploy time rather than storing it.
+          # It is not echoed: ::add-mask:: tells the runner to redact it from
+          # every subsequent line of the log.
+          REDIS=$(aws secretsmanager get-secret-value \
+            --secret-id "$SECRET_ID" \
+            --query SecretString --output text)
+          echo "::add-mask::$REDIS"
+
+          helm upgrade --install "$RELEASE" ./helm-chart \
+            -n "$NAMESPACE" --create-namespace \
+            -f helm/values-eks.yaml \
+            --set images.repository="${{ steps.prefix.outputs.value }}" \
+            --set images.tag="${{ github.sha }}" \
+            --set cartDatabase.connectionString="$REDIS" \
+            --wait --timeout 10m
+
+      - name: Apply the Ingress
+        run: kubectl apply -f k8s/ingress.yaml
+
+      # The Load Balancer Controller provisions the ALB asynchronously, so the
+      # Ingress has no address for the first couple of minutes.
+      - name: Wait for the ALB address
+        id: alb
+        run: |
+          for i in $(seq 1 60); do
+            HOST=$(kubectl get ingress boutique-ingress -n "$NAMESPACE" \
+              -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' 2>/dev/null || true)
+            if [ -n "$HOST" ]; then
+              echo "host=$HOST" >> "$GITHUB_OUTPUT"
+              echo "ALB: $HOST"
+              exit 0
+            fi
+            echo "waiting for the Ingress address... ${i}/60"
+            sleep 10
+          done
+          echo "The Ingress never got an address. Controller logs:"
+          kubectl logs -n kube-system deploy/aws-load-balancer-controller --tail=50 || true
+          exit 1
+
+      # The gate. A deploy that leaves the shop unreachable has to fail the run,
+      # not pass quietly.
+      - name: Health check through the ALB
+        run: |
+          URL="http://${{ steps.alb.outputs.host }}/_healthz"
+          for i in $(seq 1 60); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$URL" || echo 000)
+            if [ "$CODE" = "200" ]; then
+              echo "$URL returned 200"
+              exit 0
+            fi
+            echo "got $CODE, retrying... ${i}/60"
+            sleep 10
+          done
+          echo "$URL never returned 200."
+          kubectl get pods -n "$NAMESPACE"
+          exit 1
+
+      - name: Summary
+        run: |
+          {
+            echo "### Deployed"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Store URL | http://${{ steps.alb.outputs.host }} |"
+            echo "| Image tag | \`${{ github.sha }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

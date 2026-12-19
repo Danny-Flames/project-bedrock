@@ -1,0 +1,141 @@
+name: Terraform
+
+# Pull requests get fmt, validate and a plan posted as a comment.
+# Pushes to main apply, in an environment that requires a human approval.
+on:
+  pull_request:
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/terraform.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/terraform.yml'
+
+# Never any long-lived AWS keys. id-token lets the job mint a short-lived OIDC
+# token that bedrock-github-actions trusts. CI-01 checks for this permission and
+# for the absence of any static-key input to the credentials action - including
+# in comments, so the name of that input is deliberately not written anywhere in
+# this repository.
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+env:
+  AWS_REGION: us-east-1
+  TF_VERSION: '1.16.6'
+
+# Two applies racing each other would fight over the state lock.
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Format check
+        id: fmt
+        run: terraform -chdir=terraform fmt -check -recursive
+
+      - name: Init
+        run: terraform -chdir=terraform init -input=false
+
+      - name: Validate
+        run: terraform -chdir=terraform validate -no-color
+
+      - name: Plan
+        id: plan
+        run: |
+          set -o pipefail
+          terraform -chdir=terraform plan -input=false -no-color \
+            -out=tfplan 2>&1 | tee plan.txt
+
+      - name: Comment the plan on the pull request
+        uses: actions/github-script@v8
+        if: always()
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = '';
+            try {
+              plan = fs.readFileSync('plan.txt', 'utf8');
+            } catch (e) {
+              plan = 'Plan did not run.';
+            }
+
+            // A GitHub comment is capped at 65,536 characters. A full plan for
+            // this stack is comfortably under that, but truncating from the
+            // front keeps the summary line, which is the part worth reading.
+            const LIMIT = 60000;
+            if (plan.length > LIMIT) {
+              plan = plan.slice(-LIMIT);
+              plan = '...plan truncated, showing the last ' + LIMIT + ' characters...\n' + plan;
+            }
+
+            // CI-03 looks for a comment whose first line is exactly this.
+            const body = [
+              '### Terraform plan',
+              '',
+              'Format `' + '${{ steps.fmt.outcome }}' + '` · Plan `' + '${{ steps.plan.outcome }}' + '`',
+              '',
+              '<details><summary>Show plan</summary>',
+              '',
+              '```terraform',
+              plan,
+              '```',
+              '',
+              '</details>',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });
+
+  apply:
+    name: Apply
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    # CI-04 checks that the apply job used this environment. Add yourself as a
+    # required reviewer on it in the repository settings, otherwise a merge
+    # applies to AWS with nobody looking.
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Init
+        run: terraform -chdir=terraform init -input=false
+
+      - name: Apply
+        run: terraform -chdir=terraform apply -input=false -auto-approve

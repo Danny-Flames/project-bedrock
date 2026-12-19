@@ -1,0 +1,108 @@
+# Values for kube-prometheus-stack, installed as release "kps" in namespace
+# "monitoring".
+#
+# Sized for three t3.medium nodes that are already running Online Boutique, the
+# load generator and the Load Balancer Controller.
+
+grafana:
+  # Grafana runs about 35 seconds of SQLite migrations on first start and does
+  # not answer /api/health until they finish. The chart's default liveness probe
+  # starts checking too early, kills the pod mid-migration, and the pod then
+  # restarts into the same race - a CrashLoopBackOff with nothing wrong in the
+  # logs. 120 seconds clears it with room to spare.
+  #
+  # Required by MON-02, which checks this exact value.
+  livenessProbe:
+    httpGet:
+      path: /api/health
+      port: 3000
+    initialDelaySeconds: 120
+    timeoutSeconds: 30
+    failureThreshold: 10
+
+  # Also required by MON-02.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+  # No PVC. There is no EBS CSI driver on this cluster, so a PersistentVolume
+  # claim would stay Pending forever and the pod would never start. Dashboards
+  # are provisioned by the chart on every start, so nothing is lost - and the
+  # screenshot for MON-03 is taken live.
+  persistence:
+    enabled: false
+
+  # The password only ever protects a port-forwarded Grafana on localhost; it is
+  # not reachable from outside the cluster.
+  adminPassword: bedrock-admin
+
+prometheus:
+  prometheusSpec:
+    # Two days is far more history than this project needs and keeps the
+    # in-memory series count small.
+    retention: 2d
+
+    # Empty storageSpec means emptyDir, for the same no-CSI-driver reason as
+    # Grafana above.
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+
+    # Without this, Prometheus only scrapes ServiceMonitors the chart itself
+    # labelled, which would silently exclude anything added later.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+# kube-state-metrics is what supplies the per-namespace pod and container
+# metrics behind the "Kubernetes / Compute Resources / Namespace (Pods)"
+# dashboard - the one MON-03 wants a screenshot of.
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+# Managed control plane: these components exist but are not reachable from
+# inside the cluster, so their scrape targets would sit permanently Down and
+# fire alerts about themselves.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

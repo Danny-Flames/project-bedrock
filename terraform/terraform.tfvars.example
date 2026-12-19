@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars IS committed - none of
+# these values is a secret, and the pipeline needs them too.
+#
+#   cp terraform.tfvars.example terraform.tfvars
+
+budget_notification_email = "you@example.com"
+
+# owner/repo exactly as it appears in the GitHub URL. The OIDC trust policy is
+# scoped to this, so a typo here is an AssumeRoleWithWebIdentity failure in the
+# pipeline and nothing else.
+github_repo = "your-github-username/project-bedrock"
+
+# The IAM identity you run `terraform apply` as. Get it with:
+#
+#   aws sts get-caller-identity --query Arn --output text
+#
+# If this is empty you will not be able to run kubectl against your own cluster.
+# An assumed-role ARN (arn:aws:sts::...:assumed-role/Name/session) must be
+# rewritten as the role ARN (arn:aws:iam::...:role/Name).
+cluster_admin_principal_arns = [
+  "arn:aws:iam::123456789012:user/your-admin-user",
+]

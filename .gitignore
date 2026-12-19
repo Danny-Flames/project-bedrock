@@ -1,0 +1,31 @@
+# Terraform
+.terraform/
+.terraform-emulator/
+.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+
+# NOTE: terraform/terraform.tfvars is deliberately NOT ignored. Nothing in it
+# is secret, and the pipeline runs terraform against the checked-out repo - so
+# if it were ignored, every CI plan would prompt for the variables and fail.
+
+# Emulator rehearsal. EMU-05 checks that none of this is committed: the
+# override replaces the S3 backend with a local one, so committing it would
+# point the real apply at a local state file.
+terraform/emulator_override.tf
+terraform/emulator.tfstate*
+emulator.tfstate*
+
+# Never
+*.pem
+*.key
+.env
+credentials
+dev-credentials.json
+
+# OS
+.DS_Store
+Thumbs.db

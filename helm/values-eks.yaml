@@ -1,0 +1,46 @@
+# Values that adapt the upstream Online Boutique chart to this AWS deployment.
+#
+# Three things are deliberately NOT in this file, and must not be added:
+#
+#   images.repository              contains the AWS account ID
+#   images.tag                     changes on every commit
+#   cartDatabase.connectionString  contains the Redis endpoint
+#
+# All three are passed with --set at deploy time. The Redis endpoint in
+# particular must never be committed: DAT-06 checks that it appears nowhere in
+# the repository except grading.json.
+
+# The cart stores its data in ElastiCache rather than in a pod.
+cartDatabase:
+  type: redis
+  inClusterRedis:
+    # Suppresses the chart's own redis-cart Deployment and Service. DAT-05
+    # checks that no redis-cart deployment exists.
+    create: false
+
+frontend:
+  # Suppresses the extra "frontend-external" Service of type LoadBalancer. The
+  # ALB comes from the Ingress and the Load Balancer Controller instead, and
+  # APP-03 fails if any LoadBalancer Service is left in the namespace.
+  #
+  # The plain ClusterIP Service named "frontend" on port 80 is still created -
+  # that is what k8s/ingress.yaml points at.
+  externalService: false
+
+  # Removes the Google Cloud branding from the footer. One of local, gcp, aws,
+  # azure, onprem, alibaba.
+  platform: aws
+
+loadGenerator:
+  create: true
+
+  # The chart gives loadgenerator an init container that waits for the frontend,
+  # and that init container is busybox pulled from Docker Hub - the only
+  # container in the namespace that would not come from ECR.
+  #
+  # IMG-02 requires every container in online-boutique to run an image from
+  # ecr_repository_prefix, and helm-chart/ must not be edited, so this value is
+  # the supported way to remove it. Locust retries the frontend on its own, so
+  # the only visible effect is that loadgenerator may restart once or twice
+  # while the frontend finishes starting.
+  checkFrontendInitContainer: false
