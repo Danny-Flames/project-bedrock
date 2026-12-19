@@ -32,19 +32,6 @@ jobs:
   # partial build would leave some services on an image that does not exist -
   # which is why every run rebuilds and repushes all 11 under the same SHA.
   # ---------------------------------------------------------------------------
-  claims:
-    name: OIDC claims
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/github-script@v8
-        with:
-          script: |
-            const token = await core.getIDToken('sts.amazonaws.com');
-            const c = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
-            core.info('iss = ' + c.iss);
-            core.info('aud = ' + c.aud);
-            core.info('sub = ' + c.sub);
-            
   build:
     name: Build ${{ matrix.service }}
     runs-on: ubuntu-latest
