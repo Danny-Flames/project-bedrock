@@ -52,8 +52,8 @@ resource "aws_vpc_security_group_ingress_rule" "cart_cache_redis" {
 resource "aws_elasticache_cluster" "cart" {
   cluster_id = local.redis_cluster_id
 
-  engine     = "redis"
-  node_type  = "cache.t4g.micro"
+  engine          = "redis"
+  node_type       = "cache.t4g.micro"
   num_cache_nodes = 1
 
   subnet_group_name  = aws_elasticache_subnet_group.cart.name

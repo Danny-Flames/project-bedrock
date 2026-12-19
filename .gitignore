@@ -29,3 +29,9 @@ dev-credentials.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Local build artefacts from VS Code's Java and C# extensions
+src/adservice/.gradle/
+src/adservice/build/
+src/cartservice/**/obj/
+src/cartservice/**/bin/
