@@ -36,7 +36,7 @@ case "$ACCOUNT" in
 esac
 
 # 4. The state bucket has to exist first; Terraform cannot create its own.
-BUCKET=$(grep -oE 'bedrock-tfstate-[a-z0-9]+' terraform/backend.tf | head -1)
+BUCKET=$(grep -oE 'bedrock-tfstate-[a-z0-9-]+' terraform/backend.tf | head -1)
 if [ -z "$BUCKET" ]; then
   no "backend.tf still has the <student-id> placeholder"
 elif aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
