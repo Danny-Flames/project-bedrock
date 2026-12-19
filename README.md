@@ -255,3 +255,65 @@ costs effectively nothing.
 Bring the stack back up for the grading window with `terraform apply`, a run of
 `deploy.yml`, and `./scripts/install-lbc.sh` — then update `store_url` in
 `submission.json`, because the ALB gets a new address every time.
+
+## Bonus
+
+### BON-03 Self-healing
+
+Two failures were injected into the running stack on 19 December 2026 while a
+one-second HTTP probe ran against the ALB. Raw output is in
+`evidence/bon03-before.txt`, `evidence/bon03-probe.txt` and
+`evidence/bon03-after.txt`. All times are WAT.
+
+#### Test 1 — delete the frontend pod
+
+| | |
+|---|---|
+| Pod deleted | `frontend-58b7dbfbcc-2l4ds` at 17:56:14 |
+| Last HTTP 200 | 17:56:18 |
+| Errors observed | 17:56:20 `502`, 17:56:22 `000`, 17:56:27–17:56:34 `503` |
+| First HTTP 200 | 17:56:36 |
+| **Shop unavailable** | **18 seconds** |
+
+The Deployment scheduled the replacement, `frontend-58b7dbfbcc-62vmt`, within
+8 seconds on the same node. The remaining time is the readiness probe passing
+and the Load Balancer Controller registering the new pod IP as a healthy target
+on the ALB. Because `target-type: ip`, the ALB talks to pod IPs directly, so a
+replacement pod is only reachable once its IP is registered and health-checked.
+
+#### Test 2 — terminate a node
+
+`ip-10-0-133-54.ec2.internal` (`i-024c912657a3e86b6`, `t3.medium`, `us-east-1a`)
+was chosen because it hosted five of the eleven services: `frontend`,
+`checkoutservice`, `currencyservice`, `productcatalogservice` and
+`shippingservice`.
+
+| | |
+|---|---|
+| Instance terminated | 17:59:32 |
+| Last HTTP 200 | 17:59:33 |
+| Errors observed | 17:59:35 `502`, 17:59:37 `000`, 17:59:42–17:59:51 `503`, 17:59:53–17:59:57 `500` |
+| First HTTP 200 | 17:59:59 |
+| **Shop unavailable** | **26 seconds** |
+| Replacement node `Ready` | `ip-10-0-131-167.ec2.internal`, ~18:01:55 (~2m20s after termination) |
+| All 11 pods `Running` again | 18:03:45 |
+
+Two things are worth drawing out.
+
+First, recovery took 26 seconds rather than the five minutes a reader might
+expect. Every pod carries a default `node.kubernetes.io/unreachable:NoExecute`
+toleration with `tolerationSeconds: 300`, so a node that merely stops responding
+keeps its pods for five minutes in case the outage is a transient network
+partition. That path was not taken here: the instance genuinely disappeared from
+EC2, the AWS cloud controller manager saw it was gone and deleted the Node
+object outright, and deleting a Node evicts its pods immediately. A terminated
+instance therefore recovers an order of magnitude faster than an unreachable one.
+
+Second, the `500`s between 17:59:53 and 17:59:57 show the shop recovering in
+layers rather than all at once: the frontend was already answering, but some of
+the gRPC backends it calls had not finished rescheduling.
+
+The five evicted pods were rescheduled onto the two surviving nodes within
+seconds, before the replacement node existed. The replacement node joined
+empty and the node group returned to its desired count of 3 without
+intervention.

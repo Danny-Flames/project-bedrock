@@ -1,0 +1,18 @@
+=== BEFORE  2026-12-19T16:53:43Z ===
+NAME                           STATUS   ROLES    AGE     VERSION               INTERNAL-IP    EXTERNAL-IP   OS-IMAGE                        KERNEL-VERSION                            CONTAINER-RUNTIME
+ip-10-0-133-54.ec2.internal    Ready    <none>   3h31m   v1.37.3-eks-609cc31   10.0.133.54    <none>        Amazon Linux 2023.12.20261215   6.18.65-133.195.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+ip-10-0-138-101.ec2.internal   Ready    <none>   3h31m   v1.37.3-eks-609cc31   10.0.138.101   <none>        Amazon Linux 2023.12.20261215   6.18.65-133.195.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+ip-10-0-153-127.ec2.internal   Ready    <none>   3h31m   v1.37.3-eks-609cc31   10.0.153.127   <none>        Amazon Linux 2023.12.20261215   6.18.65-133.195.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+
+NAME                                     READY   STATUS    RESTARTS   AGE   IP             NODE                           NOMINATED NODE   READINESS GATES
+adservice-7d96fcb88b-slc74               1/1     Running   0          68m   10.0.142.116   ip-10-0-138-101.ec2.internal   <none>           <none>
+cartservice-7dcbffdb49-8b8vw             1/1     Running   0          68m   10.0.155.122   ip-10-0-153-127.ec2.internal   <none>           <none>
+checkoutservice-75d86bc75d-pwp82         1/1     Running   0          68m   10.0.130.233   ip-10-0-133-54.ec2.internal    <none>           <none>
+currencyservice-68c558dc9f-vfh6g         1/1     Running   0          68m   10.0.129.107   ip-10-0-133-54.ec2.internal    <none>           <none>
+emailservice-66c468cf6-kkljs             1/1     Running   0          68m   10.0.144.219   ip-10-0-153-127.ec2.internal   <none>           <none>
+frontend-58b7dbfbcc-2l4ds                1/1     Running   0          68m   10.0.129.98    ip-10-0-133-54.ec2.internal    <none>           <none>
+loadgenerator-6d4df658b4-bxwc9           1/1     Running   0          68m   10.0.153.1     ip-10-0-153-127.ec2.internal   <none>           <none>
+paymentservice-784685d8d7-h9227          1/1     Running   0          68m   10.0.133.20    ip-10-0-138-101.ec2.internal   <none>           <none>
+productcatalogservice-5f9dcdfc7b-4pnmx   1/1     Running   0          68m   10.0.139.22    ip-10-0-133-54.ec2.internal    <none>           <none>
+recommendationservice-7558658b4-txzjc    1/1     Running   0          68m   10.0.142.214   ip-10-0-138-101.ec2.internal   <none>           <none>
+shippingservice-6db9c99cf6-788tt         1/1     Running   0          68m   10.0.132.5     ip-10-0-133-54.ec2.internal    <none>           <none>
